@@ -12,13 +12,10 @@ import SideSign
 public actor SideSignConfigManager {
     public static let shared = SideSignConfigManager()
 
-    // fucksubs: GrandSlam (GSA login) User-Agent defaults to the same identity as the
-    // anisette client info/UA (AppConstants.Anisette.*). Upstream default is a Mac/Xcode UA,
-    // which sent a mixed Windows-client / Mac-UA identity to Apple. Needs proper testing.
+    // fucksubs: single place for default SideSign headers. Now plain upstream defaults
+    // (Mac identity, consistent with the Mac anisette identity in AppConstants.Anisette).
     public static var appDefaultHeaders: SideSignHeaders {
-        var headers = SideSignHeaders()
-        headers.grandSlam.userAgent = AppConstants.Anisette.defaultUserAgent
-        return headers
+        SideSignHeaders()
     }
     
     private nonisolated var configFileURL: URL {

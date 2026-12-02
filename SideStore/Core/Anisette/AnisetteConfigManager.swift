@@ -276,7 +276,8 @@ public actor AnisetteConfigManager {
 // MARK: - fucksubs one-time sign-in settings reset
 
 extension AnisetteConfigManager {
-    private static let signInResetKey = "fucksubs.signInSettingsReset.v1"
+    // v2: identity switched back to Mac defaults -> re-provision once more on update
+    private static let signInResetKey = "fucksubs.signInSettingsReset.v2"
 
     /// Runs once per install after updating to the build carrying the sign-in fix.
     /// Old installs kept their saved anisette/SideSign values (saved settings win over

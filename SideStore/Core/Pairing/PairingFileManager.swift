@@ -97,9 +97,54 @@ final class PairingFileManager: NSObject {
         return nil
     }
     
+    /// fucksubs: protocol used when a pairing file holds BOTH lockdown and RPPairing keys.
+    /// iloader (iOS 17.4+) writes such a merged plist, which PairingFileParser rejects as
+    /// `.ambiguous` when no protocol is given. Lockdown is the long-standing default path.
+    nonisolated var fallbackProtocol: PairingProtocol {
+        preferredProtocol ?? persistedActiveProtocol ?? .lockdown
+    }
+
     @discardableResult
     nonisolated func parse(content: String, preferred: PairingProtocol? = nil) throws -> any PairingFile {
-        try PairingFileParser.parse(content: content, preferred: preferred)
+        do {
+            return try PairingFileParser.parse(content: content, preferred: preferred)
+        } catch PairingError.ambiguous(_) where preferred == nil {
+            let mode = fallbackProtocol
+            debugLog("[PairingFile] Merged lockdown+RPPairing file, using .\(mode.rawValue)")
+            return try PairingFileParser.parse(content: content, preferred: mode)
+        }
+    }
+
+    /// fucksubs: iloader places pairing files straight into Documents over AFC. The app never
+    /// noticed them: `isPairingReset` defaults to true and no protocol was recorded, so
+    /// fetchPairingFile() returned nil and the app kept asking for a pairing file.
+    /// Adopt a valid placed file when none is active. Needs proper testing.
+    nonisolated func adoptPlacedPairingFileIfNeeded() {
+        let ud = UserDefaults.standard
+        if !ud.isPairingReset, let active = persistedActiveProtocol, hasPairingFile(for: active) {
+            return
+        }
+
+        let fm = FileManager.default
+        let first = fallbackProtocol
+        let other: PairingProtocol = first == .lockdown ? .rppairing : .lockdown
+        for mode in [first, other] {
+            guard let content = fetchPairingFile(for: mode),
+                  (try? PairingFileParser.parse(content: content, preferred: mode)) != nil else { continue }
+            persistedActiveProtocol = mode
+            ud.isPairingReset = false
+            debugLog("[PairingFile] Adopted placed \(mode.rawValue) pairing file")
+            return
+        }
+
+        let legacyURL = fm.documentsDirectory.appendingPathComponent(AppConstants.Pairing.legacyPairingFileName)
+        if let content = try? String(contentsOf: legacyURL), !content.isEmpty,
+           let parsed = try? parse(content: content, preferred: nil) {
+            try? content.write(to: pairingFileURL(for: parsed.mode), atomically: true, encoding: .utf8)
+            persistedActiveProtocol = parsed.mode
+            ud.isPairingReset = false
+            debugLog("[PairingFile] Adopted placed legacy pairing file as \(parsed.mode.rawValue)")
+        }
     }
 
     @discardableResult

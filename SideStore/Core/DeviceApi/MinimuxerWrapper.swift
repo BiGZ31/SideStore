@@ -257,8 +257,10 @@ func minimuxerStart(_ pairingFile: String, preferred: PairingProtocol? = nil) as
     #else
     await bindConnectionConfig()
     debugLog("[SideStore] minimuxerStart(pairingFile) invoked")
+    // fucksubs: merged lockdown+RPPairing files (iloader) are `.ambiguous` without a protocol
+    let resolvedPreferred = preferred ?? (try? PairingFileManager.shared.parse(content: pairingFile))?.mode
     try await withRemotePairingRetry {
-        try await minimuxer.core.start(pairingFile: pairingFile, mountPath: ddiMountPath, preferred: preferred)
+        try await minimuxer.core.start(pairingFile: pairingFile, mountPath: ddiMountPath, preferred: resolvedPreferred)
     }
     #endif
 }
