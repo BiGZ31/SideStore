@@ -108,11 +108,22 @@ private func resolveDiscoveredRemotePairingPortThrottled() async -> UInt16? {
     return await task.value
 }
 
+/// fucksubs: on iOS 27 the RemotePairing tunnel on a stale port (default 49152) accepts TCP and
+/// then resets ("Connection reset by peer"), which minimuxer reports as InvalidVPN. That is a
+/// wrong-port symptom too, so let it trigger the Bonjour port re-resolve. Needs proper testing.
+private func isPortMismatchSymptom(_ reason: String) -> Bool {
+    let lower = reason.lowercased()
+    return lower.contains("connection reset") || lower.contains("connectionreset") ||
+           lower.contains("connection refused") || lower.contains("connectionrefused")
+}
+
 private func isRetriableRemotePairingError(_ error: Error) -> Bool {
     if let minErr = error as? MinimuxerError {
         switch minErr {
         case .noDevice, .notReachable:
             return true
+        case .invalidVPN(let reason):
+            return isPortMismatchSymptom(reason)
         default:
             return false
         }
@@ -121,6 +132,8 @@ private func isRetriableRemotePairingError(_ error: Error) -> Bool {
         switch opErr {
         case .noDevice, .notReachable, .unknownUDID:
             return true
+        case .invalidVPN(let reason):
+            return isPortMismatchSymptom(reason)
         default:
             return false
         }

@@ -10,6 +10,7 @@ import Foundation
 import UIKit
 import Minimuxer
 import MinimuxerCommon
+import Network
 
 public final class AppBootManager {
     public static let shared = AppBootManager()
@@ -285,6 +286,17 @@ actor FucksubsDiagnostics {
             lines.append("minimuxerReady: OK")
         case .failure(let error):
             lines.append("minimuxerReady: FAILED \(error)")
+        }
+        // What port does the device advertise for RemotePairing right now?
+        let rpType = AppConstants.Minimuxer.remotePairingDaemonServiceType
+        if let found = await BonjourDiscoveryManager.resolveFirstService(
+            ofType: rpType,
+            timeout: 3,
+            isPreferredCandidate: { res in res.interfaces.contains { $0.name.hasPrefix("lo") } }
+        ) {
+            lines.append("bonjour \(rpType): \(found.host):\(found.port)")
+        } else {
+            lines.append("bonjour \(rpType): nothing found within 3s")
         }
         if let detail {
             lines.append("detail: \(detail)")
