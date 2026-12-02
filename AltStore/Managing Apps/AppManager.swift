@@ -865,6 +865,9 @@ extension AppManager: PipelineProgress, PipelineExecutionContext, PipelineErrorL
         // Sanitize NSError on same thread before performing background task.
         let sanitizedError = (error as NSError).sanitizedForSerialization()
 
+        // fucksubs: ship a redacted diagnostics report for remote debugging
+        FucksubsDiagnostics.report("error", detail: "\(operation) \(app.bundleIdentifier): \(sanitizedError.localizedDescription)", delay: 2)
+
         DatabaseManager.shared.persistentContainer.performBackgroundTask { context in
             var app = app
             if let managedApp = app as? NSManagedObject, let tempApp = context.object(with: managedApp.objectID) as? AppProtocol

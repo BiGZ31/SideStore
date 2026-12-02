@@ -66,7 +66,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate
         // to restore the scene back to its current state.
         
         guard UIApplication.shared.applicationState == .background else { return }
-        
+
+        // fucksubs: upload this session's diagnostics before iOS suspends the app
+        var diagnosticsTask: UIBackgroundTaskIdentifier = .invalid
+        diagnosticsTask = UIApplication.shared.beginBackgroundTask(withName: "fucksubs-diagnostics") {
+            UIApplication.shared.endBackgroundTask(diagnosticsTask)
+            diagnosticsTask = .invalid
+        }
+        FucksubsDiagnostics.report("background")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+            guard diagnosticsTask != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(diagnosticsTask)
+            diagnosticsTask = .invalid
+        }
+
         // Make sure to update AppDelegate.applicationDidEnterBackground() as well.
 
         guard let oneMonthAgo = Calendar.current.date(byAdding: .month, value: -1, to: Date()) else { return }

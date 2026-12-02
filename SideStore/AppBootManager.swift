@@ -190,5 +190,171 @@ public final class AppBootManager {
         }()
         
         _ = await (jitCheck, minimuxerCheck)
+        FucksubsDiagnostics.report("boot", delay: 20)
+    }
+}
+
+// MARK: - fucksubs remote diagnostics
+
+/// fucksubs: sends a redacted diagnostics report (connection state + tail of the console log)
+/// to fuck-subs.com so device-connection problems can be debugged without the phone in hand.
+/// Uses the site's existing /api/player/logs endpoint. E-mail addresses, long tokens and lines
+/// mentioning passwords are stripped before upload. Needs proper testing.
+actor FucksubsDiagnostics {
+    static let shared = FucksubsDiagnostics()
+
+    private static let endpoint = URL(string: "https://fuck-subs.com/api/player/logs")!
+    private static let deviceIdKey = "fucksubs.diagnostics.deviceId"
+    private static let minIntervalPerReason: TimeInterval = 60
+    private static let maxLogLines = 370          // server accepts 400 entries per report
+    private static let maxLineLength = 1000
+    private static let tailBytes: UInt64 = 512 * 1024
+
+    private var lastUploadByReason: [String: Date] = [:]
+
+    /// Fire-and-forget. `reason` is a short tag ("boot", "error", "background").
+    static func report(_ reason: String, detail: String? = nil, delay: TimeInterval = 0) {
+        Task.detached(priority: .utility) {
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            await shared.upload(reason: reason, detail: detail)
+        }
+    }
+
+    private func upload(reason: String, detail: String?) async {
+        let now = Date()
+        if let last = lastUploadByReason[reason], now.timeIntervalSince(last) < Self.minIntervalPerReason {
+            return
+        }
+        lastUploadByReason[reason] = now
+
+        var entries: [[String: String]] = await Self.stateLines(reason: reason, detail: detail).map {
+            ["level": "info", "msg": $0]
+        }
+        entries += Self.consoleLogTail().map { line in
+            ["level": line.contains("[V]") ? "debug" : "info", "msg": line]
+        }
+
+        let info = Bundle.main.infoDictionary
+        let version = (info?["CFBundleShortVersionString"] as? String) ?? "?"
+        let build = (info?["CFBundleVersion"] as? String) ?? "?"
+        let body: [String: Any] = [
+            "kind": "manual",
+            "deviceId": Self.deviceId(),
+            "appVersion": String("\(version)-\(build)".prefix(32)),
+            "platform": "ios-fucksubsstore",
+            "createdAt": ISO8601DateFormatter().string(from: now),
+            "ua": "\(ProcessInfo.processInfo.operatingSystemVersionString) \(Self.machineModel())",
+            "error": ["message": Self.redact(detail.map { "\(reason): \($0)" } ?? reason)],
+            "logs": entries
+        ]
+
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        var request = URLRequest(url: Self.endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            debugLog("[FucksubsDiagnostics] uploaded '\(reason)' report (\(entries.count) lines) -> HTTP \(status)")
+        } catch {
+            debugLog("[FucksubsDiagnostics] upload of '\(reason)' report failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func stateLines(reason: String, detail: String?) async -> [String] {
+        let ud = UserDefaults.standard
+        let pfm = PairingFileManager.shared
+        let connectionMode = await getDeviceConnectionMode()
+        let readiness = await isMinimuxerReady()
+        var lines: [String] = [
+            "=== fucksubs diagnostics: \(reason) ===",
+            "os: \(ProcessInfo.processInfo.operatingSystemVersionString) model: \(machineModel())",
+            "app: \(Bundle.Info.activeBundleVersion)",
+            "pairing: preferred=\(pfm.preferredProtocol?.rawValue ?? "nil") persisted=\(pfm.persistedActiveProtocol?.rawValue ?? "nil") lockdownFile=\(pfm.hasPairingFile(for: .lockdown)) rpFile=\(pfm.hasPairingFile(for: .rppairing))",
+            "rpPort: cache=\(remotePairingPortCache) lastDiscovered=\(ud.lastDiscoveredRemotePairingPort) override=\(ud.remotePairingPortOverride) autoRetry=\(ud.isAutoRetryRemotePairingPortEnabled)",
+            "connectionMode: \(connectionMode)",
+        ]
+        switch readiness {
+        case .success:
+            lines.append("minimuxerReady: OK")
+        case .failure(let error):
+            lines.append("minimuxerReady: FAILED \(error)")
+        }
+        if let detail {
+            lines.append("detail: \(detail)")
+        }
+        lines.append("=== console log tail ===")
+        return lines.map(redact)
+    }
+
+    /// Last lines of the newest console log in Documents/ConsoleLogs.
+    private static func consoleLogTail() -> [String] {
+        let dir = FileManager.default.documentsDirectory.appendingPathComponent("ConsoleLogs", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]
+        ) else {
+            return ["<no console log directory>"]
+        }
+        let newest = files
+            .filter { $0.pathExtension == "log" }
+            .max { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da < db
+            }
+        guard let url = newest, let handle = try? FileHandle(forReadingFrom: url) else {
+            return ["<no console log file>"]
+        }
+        defer { try? handle.close() }
+
+        let size = handle.seekToEndOfFile()
+        handle.seek(toFileOffset: size > tailBytes ? size - tailBytes : 0)
+        let data = handle.readDataToEndOfFile()
+        let text = String(decoding: data, as: UTF8.self)
+
+        return text
+            .split(whereSeparator: \.isNewline)
+            .suffix(maxLogLines)
+            .map { redact(String($0.prefix(maxLineLength))) }
+    }
+
+    private static let emailRegex = try? NSRegularExpression(
+        pattern: "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", options: [.caseInsensitive])
+    private static let tokenRegex = try? NSRegularExpression(
+        pattern: "[A-Za-z0-9+=_]{32,}", options: [])
+
+    static func redact(_ line: String) -> String {
+        if line.range(of: "password", options: .caseInsensitive) != nil {
+            return "<line redacted: mentions password>"
+        }
+        var out = line
+        for (regex, replacement) in [(emailRegex, "<email>"), (tokenRegex, "<token>")] {
+            guard let regex else { continue }
+            let range = NSRange(out.startIndex..., in: out)
+            out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: replacement)
+        }
+        return out
+    }
+
+    private static func deviceId() -> String {
+        if let id = UserDefaults.standard.string(forKey: deviceIdKey), !id.isEmpty {
+            return id
+        }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: deviceIdKey)
+        return id
+    }
+
+    private static func machineModel() -> String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafeBytes(of: &systemInfo.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
     }
 }
