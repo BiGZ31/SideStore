@@ -70,11 +70,14 @@ public enum AppConstants {
         public static let defaultODAMetadataURL       = URL(string: "https://zzz.haus/oda.json")!
         public static var defaultODAMetadataURLString: String { defaultODAMetadataURL.absoluteString }
 
-        // fucksubs: back to upstream (AnisetteKit) Mac/akd identity. It matches the Mac anisette
-        // server we default to (mac-ani.jkcoxson.com); the Windows iTunes identity on a Mac server
-        // was an inconsistent combo and still failed sign-in (HTTP 401).
-        public static let defaultClientInfo           = Constants.Anisette.defaultClientInfo
-        public static let defaultUserAgent            = Constants.Anisette.defaultUserAgent
+        // fucksubs: identity reported by mac-ani.jkcoxson.com /v3/client_info.
+        // As of 2026-12-02 gsa.apple.com answers an HTML "503 Service Temporarily Unavailable"
+        // page (shown in-app as "unparseable format <html>") for any X-MMe-Client-Info that
+        // contains "macOS;" or "com.apple.dt.Xcode", including the upstream AnisetteKit default
+        // (MacBookPro18,3 / macOS 26.6). "Mac OS X;10.12.6" + akd gets a normal plist reply.
+        // Needs proper testing with a real account.
+        public static let defaultClientInfo           = "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        public static let defaultUserAgent            = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
 
         public enum URLs {
             public static let grandSlamLookup = Constants.Anisette.URLs.grandSlamLookup
