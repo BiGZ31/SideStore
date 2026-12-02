@@ -49,6 +49,10 @@ public final class AppBootManager {
             debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test SUCCEEDED. UDID: \(deviceUDID)")
             self.needsPairingPrompt = false
         } catch {
+            if preferred == nil, await self.retryWithAlternateProtocol(pairingFile: pairingFile, after: error) {
+                self.needsPairingPrompt = false
+                return
+            }
             if case MinimuxerError.invalidPairing = error {
                 debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test FAILED. \(error)")
                 self.needsPairingPrompt = true
@@ -59,6 +63,47 @@ public final class AppBootManager {
         }
     }
     
+    /// fucksubs: iloader (iOS 17.4+) writes one pairing file holding BOTH lockdown and RPPairing keys.
+    /// When the connection test fails with the protocol we picked (e.g. "Lockdown session failed:
+    /// broken pipe"), try the other protocol from the same file and keep it if it works.
+    /// Skipped for plain network/VPN-missing errors, which no protocol switch can fix.
+    /// Needs proper testing on iOS 17.4+ and iOS 26.
+    private nonisolated func retryWithAlternateProtocol(pairingFile: String, after error: Error) async -> Bool {
+        if let minimuxerError = error as? MinimuxerError {
+            switch minimuxerError {
+            case .noConnection, .noVPN, .invalidVPN, .notStarted, .pairingNotLoaded,
+                 .connectionModeNotConfigured, .restartAlreadyInProgressError:
+                return false
+            default:
+                break
+            }
+        }
+
+        guard let current = (try? PairingFileManager.shared.parse(content: pairingFile))?.mode,
+              current != .unknown else {
+            return false
+        }
+        let alternate: PairingProtocol = current == .rppairing ? .lockdown : .rppairing
+        guard (try? PairingFileManager.shared.parse(content: pairingFile, preferred: alternate)) != nil else {
+            return false
+        }
+
+        debugLog("[AppBootManager] .\(current.rawValue) connection test failed (\(error)); retrying with .\(alternate.rawValue)")
+        do {
+            try await minimuxerStop()
+            try await minimuxerStart(pairingFile, preferred: alternate)
+            let deviceUDID = try await fetchUDID(forceLive: true)
+            PairingFileManager.shared.persistedActiveProtocol = alternate
+            debugLog("[AppBootManager] .\(alternate.rawValue) connection test SUCCEEDED. UDID: \(deviceUDID)")
+            return true
+        } catch {
+            debugLog("[AppBootManager] .\(alternate.rawValue) connection test also failed: \(error); restoring .\(current.rawValue)")
+            try? await minimuxerStop()
+            try? await minimuxerStart(pairingFile, preferred: current)
+            return false
+        }
+    }
+
     @MainActor
     public func promptForPairing(on vc: UIViewController) async {
         var isRetry = false
