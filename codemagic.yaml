@@ -1,0 +1,32 @@
+# fucksubs: Codemagic build of the unsigned (fakesigned) IPA.
+# Same steps as GitHub CI (scripts/ci/workflow.py build): make build -> fakesign -> ipa.
+# iloader re-signs the IPA on install, so no Apple certificates are needed here.
+workflows:
+  fucksubsstore-ipa:
+    name: fucksubsStore IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      # Matches GitHub nightly (setup-xcode 26.4). If Codemagic does not offer 26.4, use: latest
+      xcode: 26.4
+      vars:
+        BUILD_CONFIG: Release
+    scripts:
+      - name: Submodules
+        script: git submodule update --init --recursive
+      - name: Tools
+        script: brew install ldid xcbeautify
+      - name: Build archive
+        script: |
+          set -o pipefail
+          mkdir -p build/logs
+          NSUnbufferedIO=YES make -B build 2>&1 | tee build/logs/build.log | xcbeautify
+      - name: Fakesign and package IPA
+        script: |
+          set -o pipefail
+          make fakesign 2>&1 | tee -a build/logs/build.log
+          make ipa 2>&1 | tee -a build/logs/build.log
+          ls -la SideStore.ipa
+    artifacts:
+      - SideStore.ipa
+      - build/logs/*.log
