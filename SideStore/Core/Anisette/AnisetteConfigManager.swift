@@ -272,3 +272,34 @@ public actor AnisetteConfigManager {
         return FileManager.default.fileExists(atPath: configFileURL.path)
     }
 }
+
+// MARK: - fucksubs one-time sign-in settings reset
+
+extension AnisetteConfigManager {
+    private static let signInResetKey = "fucksubs.signInSettingsReset.v1"
+
+    /// Runs once per install after updating to the build carrying the sign-in fix.
+    /// Old installs kept their saved anisette/SideSign values (saved settings win over
+    /// new defaults), so the new defaults never applied. This clears them so they do.
+    /// Needs proper testing.
+    public nonisolated static func applySignInResetIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: signInResetKey) else { return }
+
+        debugLog("[AnisetteConfigManager] fucksubs: resetting anisette + SideSign settings to new sign-in defaults")
+
+        // Client info / UA overrides -> AppConstants.Anisette defaults
+        AnisetteConfigManager.shared.resetToDefaults()
+        // GrandSlam headers -> SideSignConfigManager.appDefaultHeaders
+        SideSignConfigManager.shared.resetToDefaults()
+
+        // Remote server instead of on-device anisette, pointed at the new default server
+        defaults.useOnDeviceAnisette = false
+        defaults.menuAnisetteURL = AppConstants.Anisette.Servers.defaultServerURL
+
+        // Drop old adi.pb so provisioning starts fresh against the new server/identity
+        AnisetteConfigManager.shared.anisetteAdiBlob = nil
+
+        defaults.set(true, forKey: signInResetKey)
+    }
+}

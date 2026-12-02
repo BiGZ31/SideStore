@@ -99,7 +99,9 @@ public enum AppConstants {
 
         public enum Servers {
             public static let defaultSource        = "https://servers.sidestore.io/servers.json"
-            public static let defaultServerURL     = "https://ani.sidestore.io"
+            // fucksubs: ani.sidestore.io fails Apple ID sign-in (SideStore discussion #1666);
+            // mac-ani.jkcoxson.com is the server most reported working.
+            public static let defaultServerURL     = "https://mac-ani.jkcoxson.com"
             public static let connectivityCheckURL = URL(string: "https://www.apple.com/library/test/success.html")!
         }
 

@@ -67,7 +67,7 @@ class SideSignConfigurationViewModel: ObservableObject {
                 service: grandSlamService.isEmpty ? Constants.GrandSlam.service : grandSlamService,
                 headerVersion: grandSlamHeaderVersion.isEmpty ? Constants.GrandSlam.headerVersion : grandSlamHeaderVersion,
                 authApp: grandSlamAuthApp.isEmpty ? Constants.GrandSlam.authApp : grandSlamAuthApp,
-                userAgent: grandSlamUserAgent.isEmpty ? Constants.GrandSlam.userAgent : grandSlamUserAgent
+                userAgent: grandSlamUserAgent.isEmpty ? SideSignConfigManager.appDefaultHeaders.grandSlam.userAgent : grandSlamUserAgent
             ),
             appleAuth: SideSignHeaders.AppleAuth(
                 appIDKey: appleAuthAppIDKey.isEmpty ? Constants.AppleAuth.appIDKey : appleAuthAppIDKey,
@@ -225,7 +225,7 @@ struct SideSignConfigurationView: View {
                                 title: "User Agent",
                                 headerKey: "User-Agent",
                                 text: $viewModel.grandSlamUserAgent,
-                                placeholder: Constants.GrandSlam.userAgent,
+                                placeholder: SideSignConfigManager.appDefaultHeaders.grandSlam.userAgent,
                                 isMultiline: true
                             )
                         }

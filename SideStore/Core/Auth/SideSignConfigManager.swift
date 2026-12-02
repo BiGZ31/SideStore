@@ -11,6 +11,15 @@ import SideSign
 
 public actor SideSignConfigManager {
     public static let shared = SideSignConfigManager()
+
+    // fucksubs: GrandSlam (GSA login) User-Agent defaults to the same identity as the
+    // anisette client info/UA (AppConstants.Anisette.*). Upstream default is a Mac/Xcode UA,
+    // which sent a mixed Windows-client / Mac-UA identity to Apple. Needs proper testing.
+    public static var appDefaultHeaders: SideSignHeaders {
+        var headers = SideSignHeaders()
+        headers.grandSlam.userAgent = AppConstants.Anisette.defaultUserAgent
+        return headers
+    }
     
     private nonisolated var configFileURL: URL {
         let libraryDirectory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
@@ -23,7 +32,7 @@ public actor SideSignConfigManager {
             DeveloperPortal.shared.customHeaders = config
             return config
         }
-        let defaultConfig = SideSignHeaders()
+        let defaultConfig = Self.appDefaultHeaders
         DeveloperPortal.shared.customHeaders = defaultConfig
         return defaultConfig
     }
@@ -33,7 +42,7 @@ public actor SideSignConfigManager {
            let config = try? Foundation.JSONDecoder().decode(SideSignHeaders.self, from: data) {
             DeveloperPortal.shared.customHeaders = config
         } else {
-            DeveloperPortal.shared.customHeaders = SideSignHeaders()
+            DeveloperPortal.shared.customHeaders = Self.appDefaultHeaders
         }
     }
     
@@ -63,7 +72,7 @@ public actor SideSignConfigManager {
     @discardableResult
     public nonisolated func resetToDefaults() -> SideSignHeaders {
         deleteConfigFile()
-        let defaultConfig = SideSignHeaders()
+        let defaultConfig = Self.appDefaultHeaders
         DeveloperPortal.shared.customHeaders = defaultConfig
         return defaultConfig
     }
