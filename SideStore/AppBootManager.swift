@@ -69,11 +69,14 @@ public final class AppBootManager {
     /// When the connection test fails with the protocol we picked (e.g. "Lockdown session failed:
     /// broken pipe"), try the other protocol from the same file and keep it if it works.
     /// Skipped for plain network/VPN-missing errors, which no protocol switch can fix.
+    /// `.invalidVPN` is NOT skipped: lockdown's "Lockdown session failed: broken pipe" on
+    /// iOS 27 over LocalDevVPN is reported as `.invalidVPN`, and that is exactly the case
+    /// where RPPairing is the way out.
     /// Needs proper testing on iOS 17.4+ and iOS 26.
     private nonisolated func retryWithAlternateProtocol(pairingFile: String, after error: Error) async -> Bool {
         if let minimuxerError = error as? MinimuxerError {
             switch minimuxerError {
-            case .noConnection, .noVPN, .invalidVPN, .notStarted, .pairingNotLoaded,
+            case .noConnection, .noVPN, .notStarted, .pairingNotLoaded,
                  .connectionModeNotConfigured, .restartAlreadyInProgressError:
                 return false
             default:
